@@ -4,9 +4,11 @@
  */
 import React, { useMemo } from 'react';
 import { Linking } from 'react-native';
-import { Toasts } from '@backpackapp-io/react-native-toast';
+import { toast, Toasts } from '@backpackapp-io/react-native-toast';
 
 import V3App from './src/v3/App';
+import { LocationPinModal } from './src/v3/shell/LocationPinModal';
+import { fetchDeviceStatus, registerDeviceSession, sendDeviceTrack, verifyLocationPin } from './src/v3/device/deviceControl';
 import { isInstanceLinkUrl, parseInstanceLink, type InstanceLink } from './src/v3/connection/instanceLink';
 import useStorage from './src/hooks/use-storage';
 import { clearResponseCache } from './src/v3/data/responseCache';
@@ -40,16 +42,69 @@ function DriverBridge(): React.JSX.Element {
     const { addNotificationListener, removeNotificationListener, deviceToken } = useNotification();
     // v2 already runs background geolocation for the whole app; v3 reads its
     // last fix rather than starting a second consumer of the same hardware.
-    const { location, isTracking, hasLocationPermission, permissionStatus, refreshPermissionStatus, startTracking } = useLocation();
+    const { location, isTracking, hasLocationPermission, permissionStatus, refreshPermissionStatus, startTracking, stopTracking } = useLocation();
+    const apiHost = resolveConnectionConfig('FLEETBASE_HOST');
+    const [officeLocationEnabled, setOfficeLocationEnabled] = React.useState(true);
+    const [pinRequired, setPinRequired] = React.useState(false);
+    const [pinModalVisible, setPinModalVisible] = React.useState(false);
+    const [pinError, setPinError] = React.useState<string | null>(null);
+    const [pinBusy, setPinBusy] = React.useState(false);
+    const pendingOfflineToggleRef = React.useRef<{ resolve: (v: unknown) => void; reject: (e: unknown) => void } | null>(null);
 
-    /*
-     * Background tracking, for Settings' "tracking is off" banner: it only has
-     * to run while the driver is on duty, and then it is off when the location
-     * permission is missing or the tracker has not started. Turning it on asks
-     * for the permission (or opens Settings once it can no longer be asked);
-     * with the permission in place the provider starts tracking by itself.
-     */
-    const trackingEnabled = !isAuthenticated || !isOnline || (!!hasLocationPermission && !!isTracking);
+    React.useEffect(() => {
+        if (!isAuthenticated || !authToken || !driver?.id) {
+            setOfficeLocationEnabled(true);
+            setPinRequired(false);
+            return;
+        }
+        let cancelled = false;
+        const sync = async (isInitial: boolean) => {
+            try {
+                const status = isInitial
+                    ? await registerDeviceSession({ host: apiHost, userToken: authToken, driverId: driver.id })
+                    : await fetchDeviceStatus({ host: apiHost, userToken: authToken, driverId: driver.id });
+                if (cancelled || !status) return;
+                if (status.revoked) {
+                    toast.error('You were logged out from this device by fleet management.');
+                    logout();
+                    return;
+                }
+                setOfficeLocationEnabled(status.location_sharing_enabled);
+                setPinRequired(status.pin_required);
+                if (!status.location_sharing_enabled) {
+                    stopTracking?.();
+                } else if (isOnline) {
+                    startTracking?.();
+                }
+            } catch {
+                // Keep existing state on transient network failure.
+            }
+        };
+        void sync(true);
+        const timer = setInterval(() => void sync(false), 15000);
+        return () => {
+            cancelled = true;
+            clearInterval(timer);
+        };
+    }, [isAuthenticated, authToken, driver?.id, apiHost, isOnline, logout, startTracking, stopTracking]);
+
+    React.useEffect(() => {
+        if (!isAuthenticated || !authToken || !driver?.id || !officeLocationEnabled) return;
+        const coords = (location as { coords?: { latitude?: number; longitude?: number; speed?: number; heading?: number } } | null)?.coords;
+        if (typeof coords?.latitude !== 'number' || typeof coords?.longitude !== 'number') return;
+        void sendDeviceTrack({
+            host: apiHost,
+            userToken: authToken,
+            driverId: driver.id,
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+            speed: coords.speed ?? null,
+            heading: coords.heading ?? null,
+            isOnline: !!isOnline,
+        }).catch(() => {});
+    }, [location, isAuthenticated, authToken, driver?.id, apiHost, officeLocationEnabled, isOnline]);
+
+    const trackingEnabled = !isAuthenticated || !isOnline || (officeLocationEnabled && !!hasLocationPermission && !!isTracking);
     const enableTracking = React.useCallback(async () => {
         if (permissionStatus === 'blocked') {
             await openSettings().catch(() => {});
@@ -182,6 +237,55 @@ function DriverBridge(): React.JSX.Element {
     // Organisation switches, read once: the config module is not reactive.
     const features = useMemo(() => ({ earnings: Boolean(navigatorConfig('features.earnings', false)) }), []);
 
+    const guardedToggleOnline = React.useCallback(
+        (next: boolean) => {
+            if (next && !officeLocationEnabled) {
+                toast.error('Location sharing is disabled by Fleet Office.');
+                return Promise.reject(new Error('Location sharing is disabled by Fleet Office.'));
+            }
+            if (!next && pinRequired && authToken) {
+                return new Promise((resolve, reject) => {
+                    pendingOfflineToggleRef.current = { resolve, reject };
+                    setPinError(null);
+                    setPinModalVisible(true);
+                });
+            }
+            return toggleOnline(next);
+        },
+        [officeLocationEnabled, pinRequired, authToken, toggleOnline]
+    );
+
+    const handlePinCancel = React.useCallback(() => {
+        setPinModalVisible(false);
+        setPinError(null);
+        pendingOfflineToggleRef.current?.reject(new Error('PIN entry cancelled'));
+        pendingOfflineToggleRef.current = null;
+    }, []);
+
+    const handlePinSubmit = React.useCallback(
+        async (pin: string) => {
+            if (!authToken) return;
+            setPinBusy(true);
+            setPinError(null);
+            try {
+                const res = await verifyLocationPin({ host: apiHost, userToken: authToken, driverId: driver?.id, pin });
+                if (!res.verified) {
+                    setPinError(res.message || 'Invalid PIN. Contact Fleet Admin to reset.');
+                    return;
+                }
+                const result = await toggleOnline(false);
+                setPinModalVisible(false);
+                pendingOfflineToggleRef.current?.resolve(result);
+                pendingOfflineToggleRef.current = null;
+            } catch (err) {
+                setPinError((err as Error)?.message || 'Failed to verify PIN.');
+            } finally {
+                setPinBusy(false);
+            }
+        },
+        [apiHost, authToken, driver?.id, toggleOnline]
+    );
+
     return (
         <V3App
             onSignIn={handleSignIn}
@@ -231,14 +335,21 @@ function DriverBridge(): React.JSX.Element {
             driverUserId={(driver as { getAttribute?: (k: string) => unknown })?.getAttribute?.('user') as string | undefined}
             location={location}
             tracking={tracking}
-            isOnline={!!isOnline}
-            onToggleOnline={(next) => toggleOnline(next)}
+            isOnline={!!isOnline && officeLocationEnabled}
+            onToggleOnline={guardedToggleOnline}
             // Breaks are offered when the organisation lets drivers take them (its Navigator settings).
             // The Inbox badge is v3's own now (chat-channels unread counts,
             // kept live by the chat channels' events) rather than v2's
             // ChatContext, which counted from a different source.
         >
             <Toasts extraInsets={{ bottom: 80 }} />
+            <LocationPinModal
+                visible={pinModalVisible}
+                error={pinError}
+                isBusy={pinBusy}
+                onCancel={handlePinCancel}
+                onSubmit={(pin) => void handlePinSubmit(pin)}
+            />
         </V3App>
     );
 }
