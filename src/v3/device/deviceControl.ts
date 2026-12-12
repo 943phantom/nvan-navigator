@@ -143,11 +143,13 @@ export async function enableLocationByDriver({
     userToken: string;
     driverId?: string;
 }): Promise<boolean> {
+    const { device_uid } = getDeviceMetadata();
     const res = await fetch(`${normalizeHost(host)}/v1/nvan/driver/enable-location`, {
         method: 'POST',
         headers: authHeaders(userToken),
         body: JSON.stringify({
             driver_id: driverId,
+            device_uid,
         }),
     });
     return res.ok;
