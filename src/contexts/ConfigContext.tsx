@@ -65,7 +65,7 @@ export const ConfigProvider = ({ children }: { children: ReactNode }) => {
         (key, defaultValue = null) => {
             const nativeFallbackKey = Platform.OS === 'web' ? undefined : 'flb_live_djErjBFtyfIBcIm3W5FYw7me01FOaTZc';
             const fullConfig = {
-                FLEETBASE_HOST: instanceLinkedFleetbaseHost ?? (config('FLEETBASE_HOST') || 'https://fleetos.9er.me'),
+                FLEETBASE_HOST: instanceLinkedFleetbaseHost ?? (config('FLEETBASE_HOST') || 'https://api-fleetos.9er.me'),
                 FLEETBASE_KEY: instanceLinkedFleetbaseKey ?? (config('FLEETBASE_KEY') || nativeFallbackKey),
                 // Pre-auth credential, distinct from the org's API key: it is
                 // scoped to the onboarding surface only, so it is the one the
@@ -77,8 +77,8 @@ export const ConfigProvider = ({ children }: { children: ReactNode }) => {
                 // sign-in routes only take a key).
                 // A linked server's key comes first: the build's own platform token belongs to the server it shipped for.
                 FLEETBASE_SIGN_IN_CREDENTIAL: instanceLinkedFleetbaseKey || config('FLEETBASE_KEY') || config('FLEETBASE_PLATFORM_TOKEN') || nativeFallbackKey,
-                SOCKETCLUSTER_HOST: instanceLinkedSocketclusterHost ?? config('SOCKETCLUSTER_HOST', 'socket.fleetbase.io'),
-                SOCKETCLUSTER_PORT: parseInt(instanceLinkedSocketclusterPort ?? config('SOCKETCLUSTER_PORT', '8000')),
+                SOCKETCLUSTER_HOST: instanceLinkedSocketclusterHost ?? config('SOCKETCLUSTER_HOST', 'api-fleetos.9er.me'),
+                SOCKETCLUSTER_PORT: parseInt(instanceLinkedSocketclusterPort ?? config('SOCKETCLUSTER_PORT', '443')),
                 SOCKETCLUSTER_SECURE: toBoolean(instanceLinkedSocketclusterSecure ?? config('SOCKETCLUSTER_SECURE', true)),
                 SOCKETCLUSTER_PATH: config('SOCKETCLUSTER_PATH', '/socketcluster/'),
             };

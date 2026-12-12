@@ -33,7 +33,7 @@ export function getDeviceMetadata(): { device_uid: string; device_name: string; 
 }
 
 function normalizeHost(host?: string): string {
-    return (host || 'https://fleetos.9er.me').replace(/\/+$/, '');
+    return (host || 'https://api-fleetos.9er.me').replace(/\/+$/, '');
 }
 
 function authHeaders(userToken: string): Record<string, string> {
