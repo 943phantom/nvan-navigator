@@ -220,7 +220,7 @@ jobs:
                       assert abis == ['arm64-v8a'], f"Unexpected ABIs: {abis}"
                       bundle = z.read('assets/index.android.bundle')
                       print("Bundle bytes:", len(bundle), "Header:", bundle[:16])
-                      for marker in [b'api-fleetos.9er.me', b'Office Location-Off Code Required', b'enable-location', b'Your whole day, waypoint by waypoint']:
+                      for marker in [b'api-fleetos.9er.me', b'Office Location-Off Code Required', b'enable-location', b'flbnavigator://configure']:
                           present = marker in bundle
                           print(f"Marker {marker!r}: {present}")
                           assert present, f"Missing v3 marker: {marker!r}"
