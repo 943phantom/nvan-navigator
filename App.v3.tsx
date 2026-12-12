@@ -299,11 +299,13 @@ function DriverBridge(): React.JSX.Element {
     }, [pinRequired, authToken, officeLocationEnabled, requestOfficeCode]);
 
     const guardedSignOut = React.useCallback(async () => {
-        if (isAuthenticated && pinRequired && authToken && officeLocationEnabled && isOnline) {
+        // Always require the same office-only Location-Off Code for driver-initiated logout,
+        // whether online, offline, or on break.
+        if (isAuthenticated && pinRequired && authToken) {
             await requestOfficeCode('signout');
         }
         logout();
-    }, [isAuthenticated, pinRequired, authToken, officeLocationEnabled, isOnline, requestOfficeCode, logout]);
+    }, [isAuthenticated, pinRequired, authToken, requestOfficeCode, logout]);
 
     const handlePinCancel = React.useCallback(() => {
         setPinModalVisible(false);
@@ -347,7 +349,7 @@ function DriverBridge(): React.JSX.Element {
         if (pinModalReason === 'signout') {
             return {
                 title: 'Sign Out — Office Code Required',
-                subtitle: 'Enter the office-only Location-Off Code from Fleet Office before signing out while on duty.',
+                subtitle: 'Enter the office-only Location-Off Code from Fleet Office before logging out.',
                 confirmLabel: 'Verify & Sign Out',
             };
         }
