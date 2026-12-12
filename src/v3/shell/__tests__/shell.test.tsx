@@ -91,6 +91,27 @@ describe('app shell', () => {
         ReactTestRenderer.act(() => t.unmount());
     });
 
+    it('blocks starting a break when the office-code guard rejects', async () => {
+        const onStartBreak = jest.fn(() => Promise.resolve());
+        let ctx: ReturnType<typeof useDuty> | null = null;
+        const Probe = () => { ctx = useDuty(); return null; };
+        const t = render(
+            <DutyProvider
+                isOnline
+                breakSupported
+                onBeforeStartBreak={() => Promise.reject(new Error('Office code entry cancelled'))}
+                onStartBreak={onStartBreak}
+            >
+                <Probe />
+            </DutyProvider>
+        );
+        await ReactTestRenderer.act(async () => { await ctx!.setDuty('break'); });
+        expect(onStartBreak).not.toHaveBeenCalled();
+        expect(ctx!.duty).toBe('on');
+        expect(ctx!.error?.message).toBe('Office code entry cancelled');
+        ReactTestRenderer.act(() => t.unmount());
+    });
+
     it('costs no vertical space when online, idle and empty', () => {
         const t = render(<SyncProvider><OfflineBar /></SyncProvider>);
         expect(t.toJSON()).toBeNull();

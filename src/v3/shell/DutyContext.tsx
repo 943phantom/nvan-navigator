@@ -22,6 +22,8 @@ export interface DutyContextValue {
     breakSupported: boolean;
     setDuty: (next: DutyState) => Promise<void>;
     error: Error | null;
+    /** Optional guard to run before starting a break from outside DutyContext (e.g. Break stop). */
+    guardStartBreak?: () => Promise<void>;
 }
 
 const DutyContext = createContext<DutyContextValue | null>(null);
@@ -36,12 +38,14 @@ export interface DutyProviderProps {
     breakSupported?: boolean;
     /** A break is running (held on the phone). */
     onBreak?: boolean;
+    /** Optional guard invoked before starting a break (e.g. office-only Location-Off Code). */
+    onBeforeStartBreak?: () => Promise<void>;
     /** Start and end a break; supplied with `breakSupported`. */
     onStartBreak?: () => Promise<unknown>;
     onEndBreak?: () => Promise<unknown>;
 }
 
-export function DutyProvider({ children, isOnline = false, onToggleOnline, breakSupported = false, onBreak = false, onStartBreak, onEndBreak }: DutyProviderProps) {
+export function DutyProvider({ children, isOnline = false, onToggleOnline, breakSupported = false, onBreak = false, onBeforeStartBreak, onStartBreak, onEndBreak }: DutyProviderProps) {
     const [duty, setLocalDuty] = useState<DutyState>(isOnline ? (onBreak ? 'break' : 'on') : 'off');
     const [isChanging, setIsChanging] = useState(false);
     // Set with the tap, so a second tap before the next render does not start a second change.
@@ -71,6 +75,8 @@ export function DutyProvider({ children, isOnline = false, onToggleOnline, break
 
             try {
                 if (next === 'break') {
+                    // Require office Location-Off Code (if configured) before entering break.
+                    if (onBeforeStartBreak) await onBeforeStartBreak();
                     // A break is taken while online; offline, going on a break goes online first.
                     if (previous === 'off' && onToggleOnline) await onToggleOnline(true);
                     await onStartBreak?.();
@@ -87,12 +93,12 @@ export function DutyProvider({ children, isOnline = false, onToggleOnline, break
                 setIsChanging(false);
             }
         },
-        [duty, breakSupported, onToggleOnline, onStartBreak, onEndBreak]
+        [duty, breakSupported, onToggleOnline, onBeforeStartBreak, onStartBreak, onEndBreak]
     );
 
     const value = useMemo<DutyContextValue>(
-        () => ({ duty, isChanging, breakSupported, setDuty, error }),
-        [duty, isChanging, breakSupported, setDuty, error]
+        () => ({ duty, isChanging, breakSupported, setDuty, error, guardStartBreak: onBeforeStartBreak }),
+        [duty, isChanging, breakSupported, setDuty, error, onBeforeStartBreak]
     );
 
     return <DutyContext.Provider value={value}>{children}</DutyContext.Provider>;
@@ -102,4 +108,8 @@ export function useDuty(): DutyContextValue {
     const ctx = useContext(DutyContext);
     if (!ctx) throw new Error('useDuty must be used within a DutyProvider');
     return ctx;
+}
+
+export function useOptionalBreakGuard(): (() => Promise<void>) | undefined {
+    return useContext(DutyContext)?.guardStartBreak;
 }

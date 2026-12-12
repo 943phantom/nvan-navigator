@@ -1,16 +1,34 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 export interface LocationPinModalProps {
     visible: boolean;
     error?: string | null;
     isBusy?: boolean;
+    title?: string;
+    subtitle?: string;
+    confirmLabel?: string;
     onCancel: () => void;
     onSubmit: (pin: string) => void;
 }
 
-export function LocationPinModal({ visible, error, isBusy = false, onCancel, onSubmit }: LocationPinModalProps): React.JSX.Element {
+export function LocationPinModal({
+    visible,
+    error,
+    isBusy = false,
+    title = 'Office Location-Off Code Required',
+    subtitle = 'Enter the 4–6 digit Location-Off Code from Fleet Office before turning off or pausing your location.',
+    confirmLabel = 'Verify & Continue',
+    onCancel,
+    onSubmit,
+}: LocationPinModalProps): React.JSX.Element {
     const [pin, setPin] = useState('');
+
+    useEffect(() => {
+        if (!visible) {
+            setPin('');
+        }
+    }, [visible]);
 
     const handleSubmit = () => {
         if (!pin.trim() || isBusy) return;
@@ -21,15 +39,15 @@ export function LocationPinModal({ visible, error, isBusy = false, onCancel, onS
         <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
             <View style={styles.backdrop}>
                 <View style={styles.card}>
-                    <Text style={styles.title}>Location-Sharing PIN Required</Text>
-                    <Text style={styles.subtitle}>Enter your 4–6 digit PIN from Fleet Office before pausing or stopping location sharing.</Text>
+                    <Text style={styles.title}>{title}</Text>
+                    <Text style={styles.subtitle}>{subtitle}</Text>
                     <TextInput
                         value={pin}
                         onChangeText={setPin}
                         keyboardType="number-pad"
                         secureTextEntry
                         maxLength={6}
-                        placeholder="Enter PIN"
+                        placeholder="Enter Office Code"
                         placeholderTextColor="#71717a"
                         style={styles.input}
                         autoFocus
@@ -40,7 +58,7 @@ export function LocationPinModal({ visible, error, isBusy = false, onCancel, onS
                             <Text style={styles.cancelText}>Cancel</Text>
                         </Pressable>
                         <Pressable onPress={handleSubmit} disabled={isBusy || !pin.trim()} style={[styles.button, styles.confirmBtn]}>
-                            <Text style={styles.confirmText}>{isBusy ? 'Verifying...' : 'Verify & Pause'}</Text>
+                            <Text style={styles.confirmText}>{isBusy ? 'Verifying...' : confirmLabel}</Text>
                         </Pressable>
                     </View>
                 </View>

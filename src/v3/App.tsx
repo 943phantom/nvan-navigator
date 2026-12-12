@@ -123,6 +123,8 @@ export interface V3AppProps {
     /** Driver's online flag, from the driver resource. */
     isOnline?: boolean;
     onToggleOnline?: (online: boolean) => Promise<unknown>;
+    /** Optional guard invoked before starting a break (e.g. office Location-Off Code). */
+    onBeforeStartBreak?: () => Promise<void>;
     /** Whether a break can be taken; left unset, the organisation's Navigator settings decide. */
     breakSupported?: boolean;
     /**
@@ -279,6 +281,7 @@ export function V3App({
     subtitle,
     isOnline = false,
     onToggleOnline,
+    onBeforeStartBreak,
     breakSupported,
     isConnected,
     host = 'https://api.fleetbase.io',
@@ -373,7 +376,7 @@ export function V3App({
                                     <PushContext.Provider value={subscribeToPush}>
                                     <QueueBoundSync isConnected={isConnected} queue={queue}>
                                         <PushRegistration driverId={isAuthenticated ? driverId : undefined} deviceToken={deviceToken} />
-                                        <BreakDuty isOnline={isOnline} onToggleOnline={onToggleOnline} breakSupported={breakSupported}>
+                                        <BreakDuty isOnline={isOnline} onToggleOnline={onToggleOnline} onBeforeStartBreak={onBeforeStartBreak} breakSupported={breakSupported}>
                                             <LocationProvider location={location} tracking={tracking}>
                                             <NavigationContainer ref={navigationRef} onReady={flushPendingNavigation} documentTitle={{ enabled: false }} linking={hostedPreview ? undefined : linking}>
                                                 {isAuthenticated && !linkWaiting ? (

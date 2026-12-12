@@ -4,6 +4,12 @@ on:
     push:
         branches: [main]
     workflow_dispatch:
+        inputs:
+            build_android:
+                description: 'Build Android debug APK'
+                required: false
+                type: boolean
+                default: false
 
 concurrency:
     group: nvan-navigator-${{ github.ref }}
@@ -68,6 +74,7 @@ jobs:
                   retention-days: 30
 
     android_debug_apk:
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_android == true }}
         runs-on: ubuntu-latest
         steps:
             - name: Checkout code

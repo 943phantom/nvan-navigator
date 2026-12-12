@@ -21,6 +21,7 @@ import { useFleetbase } from '../../api';
 import { useNavigatorSettings } from '../../data/useNavigatorSettings';
 import { startBreak, useLocalBreak } from '../../data/breakStore';
 import { DEFAULT_BREAK_MINUTES } from '../../shell/BreakDuty';
+import { useOptionalBreakGuard } from '../../shell/DutyContext';
 import { openOnBreak } from '../../navigation/shiftNav';
 import { navigateWhenReady, navigationRef } from '../../navigation/navigationRef';
 import { isStopDone, type ManifestStopRecord } from '../../data';
@@ -133,6 +134,7 @@ export function breakMinutesFor(hoursRules?: string | null): number {
 export function useStartBreakHere() {
     const { adapter } = useFleetbase();
     const settings = useNavigatorSettings();
+    const guardStartBreak = useOptionalBreakGuard();
     const driverId = adapter.ownerId;
     const running = useLocalBreak(driverId);
     const [busy, setBusy] = useState(false);
@@ -146,6 +148,9 @@ export function useStartBreakHere() {
         starting.current = true;
         setBusy(true);
         try {
+            if (guardStartBreak) {
+                await guardStartBreak();
+            }
             await startBreak(adapter, driverId, plannedS ? Math.max(1, Math.round(plannedS / 60)) : breakMinutesFor(settings.hoursRules));
             openOnBreak();
         } finally {

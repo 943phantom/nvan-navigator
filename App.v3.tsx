@@ -45,16 +45,18 @@ function DriverBridge(): React.JSX.Element {
     const { location, isTracking, hasLocationPermission, permissionStatus, refreshPermissionStatus, startTracking, stopTracking } = useLocation();
     const apiHost = resolveConnectionConfig('FLEETBASE_HOST');
     const [officeLocationEnabled, setOfficeLocationEnabled] = React.useState(true);
-    const [pinRequired, setPinRequired] = React.useState(false);
+    // Fail closed: always require the office-only Location-Off Code before turning off/pausing location.
+    const [pinRequired, setPinRequired] = React.useState(true);
     const [pinModalVisible, setPinModalVisible] = React.useState(false);
+    const [pinModalReason, setPinModalReason] = React.useState<'offline' | 'break' | 'signout'>('offline');
     const [pinError, setPinError] = React.useState<string | null>(null);
     const [pinBusy, setPinBusy] = React.useState(false);
-    const pendingOfflineToggleRef = React.useRef<{ resolve: (v: unknown) => void; reject: (e: unknown) => void } | null>(null);
+    const pendingLocationGateRef = React.useRef<{ resolve: () => void; reject: (e: unknown) => void } | null>(null);
 
     React.useEffect(() => {
         if (!isAuthenticated || !authToken || !driver?.id) {
             setOfficeLocationEnabled(true);
-            setPinRequired(false);
+            setPinRequired(true);
             return;
         }
         let cancelled = false;
@@ -70,7 +72,7 @@ function DriverBridge(): React.JSX.Element {
                     return;
                 }
                 setOfficeLocationEnabled(status.location_sharing_enabled);
-                setPinRequired(status.pin_required);
+                setPinRequired(true);
                 if (!status.location_sharing_enabled) {
                     stopTracking?.();
                 } else if (isOnline) {
@@ -237,29 +239,50 @@ function DriverBridge(): React.JSX.Element {
     // Organisation switches, read once: the config module is not reactive.
     const features = useMemo(() => ({ earnings: Boolean(navigatorConfig('features.earnings', false)) }), []);
 
+    const requestOfficeCode = React.useCallback((reason: 'offline' | 'break' | 'signout'): Promise<void> => {
+        return new Promise((resolve, reject) => {
+            if (pendingLocationGateRef.current) {
+                pendingLocationGateRef.current.reject(new Error('Superseded by new request'));
+            }
+            pendingLocationGateRef.current = { resolve, reject };
+            setPinModalReason(reason);
+            setPinError(null);
+            setPinModalVisible(true);
+        });
+    }, []);
+
     const guardedToggleOnline = React.useCallback(
-        (next: boolean) => {
+        async (next: boolean) => {
             if (next && !officeLocationEnabled) {
                 toast.error('Location sharing is disabled by Fleet Office.');
-                return Promise.reject(new Error('Location sharing is disabled by Fleet Office.'));
+                throw new Error('Location sharing is disabled by Fleet Office.');
             }
             if (!next && pinRequired && authToken) {
-                return new Promise((resolve, reject) => {
-                    pendingOfflineToggleRef.current = { resolve, reject };
-                    setPinError(null);
-                    setPinModalVisible(true);
-                });
+                await requestOfficeCode('offline');
             }
             return toggleOnline(next);
         },
-        [officeLocationEnabled, pinRequired, authToken, toggleOnline]
+        [officeLocationEnabled, pinRequired, authToken, requestOfficeCode, toggleOnline]
     );
+
+    const guardedStartBreak = React.useCallback(async () => {
+        if (pinRequired && authToken && officeLocationEnabled) {
+            await requestOfficeCode('break');
+        }
+    }, [pinRequired, authToken, officeLocationEnabled, requestOfficeCode]);
+
+    const guardedSignOut = React.useCallback(async () => {
+        if (isAuthenticated && pinRequired && authToken && officeLocationEnabled && isOnline) {
+            await requestOfficeCode('signout');
+        }
+        logout();
+    }, [isAuthenticated, pinRequired, authToken, officeLocationEnabled, isOnline, requestOfficeCode, logout]);
 
     const handlePinCancel = React.useCallback(() => {
         setPinModalVisible(false);
         setPinError(null);
-        pendingOfflineToggleRef.current?.reject(new Error('PIN entry cancelled'));
-        pendingOfflineToggleRef.current = null;
+        pendingLocationGateRef.current?.reject(new Error('Office code entry cancelled'));
+        pendingLocationGateRef.current = null;
     }, []);
 
     const handlePinSubmit = React.useCallback(
@@ -270,21 +293,43 @@ function DriverBridge(): React.JSX.Element {
             try {
                 const res = await verifyLocationPin({ host: apiHost, userToken: authToken, driverId: driver?.id, pin });
                 if (!res.verified) {
-                    setPinError(res.message || 'Invalid PIN. Contact Fleet Admin to reset.');
+                    setPinError(res.message || 'Invalid office code. Contact Fleet Office.');
                     return;
                 }
-                const result = await toggleOnline(false);
                 setPinModalVisible(false);
-                pendingOfflineToggleRef.current?.resolve(result);
-                pendingOfflineToggleRef.current = null;
+                const pending = pendingLocationGateRef.current;
+                pendingLocationGateRef.current = null;
+                pending?.resolve();
             } catch (err) {
-                setPinError((err as Error)?.message || 'Failed to verify PIN.');
+                setPinError((err as Error)?.message || 'Failed to verify office code.');
             } finally {
                 setPinBusy(false);
             }
         },
-        [apiHost, authToken, driver?.id, toggleOnline]
+        [apiHost, authToken, driver?.id]
     );
+
+    const pinModalCopy = useMemo(() => {
+        if (pinModalReason === 'break') {
+            return {
+                title: 'Start Break — Office Code Required',
+                subtitle: 'Enter the office-only Location-Off Code from Fleet Office before going on break.',
+                confirmLabel: 'Verify & Start Break',
+            };
+        }
+        if (pinModalReason === 'signout') {
+            return {
+                title: 'Sign Out — Office Code Required',
+                subtitle: 'Enter the office-only Location-Off Code from Fleet Office before signing out while on duty.',
+                confirmLabel: 'Verify & Sign Out',
+            };
+        }
+        return {
+            title: 'Go Offline — Office Code Required',
+            subtitle: 'Enter the office-only Location-Off Code from Fleet Office before turning off your location.',
+            confirmLabel: 'Verify & Go Offline',
+        };
+    }, [pinModalReason]);
 
     return (
         <V3App
@@ -308,7 +353,7 @@ function DriverBridge(): React.JSX.Element {
             onUnauthorized={logout}
             // Whose session ended, for the signed-out screen: the number (or email) they sign in with.
             driverIdentity={((driver as { getAttribute?: (k: string) => unknown })?.getAttribute?.('phone') as string | undefined) || ((driver as { getAttribute?: (k: string) => unknown })?.getAttribute?.('email') as string | undefined)}
-            onSignOut={logout}
+            onSignOut={guardedSignOut}
             // Moving to another server takes that server's own link (address,
             // access key and live-update settings together), never a bare host.
             onLinkInstance={linkInstance}
@@ -337,6 +382,7 @@ function DriverBridge(): React.JSX.Element {
             tracking={tracking}
             isOnline={!!isOnline && officeLocationEnabled}
             onToggleOnline={guardedToggleOnline}
+            onBeforeStartBreak={guardedStartBreak}
             // Breaks are offered when the organisation lets drivers take them (its Navigator settings).
             // The Inbox badge is v3's own now (chat-channels unread counts,
             // kept live by the chat channels' events) rather than v2's
@@ -347,6 +393,9 @@ function DriverBridge(): React.JSX.Element {
                 visible={pinModalVisible}
                 error={pinError}
                 isBusy={pinBusy}
+                title={pinModalCopy.title}
+                subtitle={pinModalCopy.subtitle}
+                confirmLabel={pinModalCopy.confirmLabel}
                 onCancel={handlePinCancel}
                 onSubmit={(pin) => void handlePinSubmit(pin)}
             />
