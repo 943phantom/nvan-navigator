@@ -25,7 +25,7 @@ function toBoolean(value: unknown): boolean {
 }
 
 export function isV3Enabled(): boolean {
-    return toBoolean(config('NAVIGATOR_V3', false));
+    return toBoolean(config('NAVIGATOR_V3', true));
 }
 
 export const V3_FLAG_KEY = 'NAVIGATOR_V3';

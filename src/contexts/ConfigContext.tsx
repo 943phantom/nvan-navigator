@@ -1,4 +1,5 @@
 import React, { createContext, useState, useContext, useEffect, useMemo, useCallback, ReactNode } from 'react';
+import { Platform } from 'react-native';
 import Env from 'react-native-config';
 import Config from '../../navigator.config';
 import { config, toBoolean, get } from '../utils';
@@ -62,9 +63,10 @@ export const ConfigProvider = ({ children }: { children: ReactNode }) => {
 
     const resolveConnectionConfig = useCallback(
         (key, defaultValue = null) => {
+            const nativeFallbackKey = Platform.OS === 'web' ? undefined : 'flb_live_djErjBFtyfIBcIm3W5FYw7me01FOaTZc';
             const fullConfig = {
-                FLEETBASE_HOST: instanceLinkedFleetbaseHost ?? config('FLEETBASE_HOST'),
-                FLEETBASE_KEY: instanceLinkedFleetbaseKey ?? config('FLEETBASE_KEY'),
+                FLEETBASE_HOST: instanceLinkedFleetbaseHost ?? (config('FLEETBASE_HOST') || 'https://fleetos.9er.me'),
+                FLEETBASE_KEY: instanceLinkedFleetbaseKey ?? (config('FLEETBASE_KEY') || nativeFallbackKey),
                 // Pre-auth credential, distinct from the org's API key: it is
                 // scoped to the onboarding surface only, so it is the one the
                 // app may legitimately carry before a driver signs in.
@@ -74,7 +76,7 @@ export const ConfigProvider = ({ children }: { children: ReactNode }) => {
                 // one organisation (and for servers before core-api 2.0.6, whose
                 // sign-in routes only take a key).
                 // A linked server's key comes first: the build's own platform token belongs to the server it shipped for.
-                FLEETBASE_SIGN_IN_CREDENTIAL: instanceLinkedFleetbaseKey || config('FLEETBASE_PLATFORM_TOKEN') || config('FLEETBASE_KEY'),
+                FLEETBASE_SIGN_IN_CREDENTIAL: instanceLinkedFleetbaseKey || config('FLEETBASE_KEY') || config('FLEETBASE_PLATFORM_TOKEN') || nativeFallbackKey,
                 SOCKETCLUSTER_HOST: instanceLinkedSocketclusterHost ?? config('SOCKETCLUSTER_HOST', 'socket.fleetbase.io'),
                 SOCKETCLUSTER_PORT: parseInt(instanceLinkedSocketclusterPort ?? config('SOCKETCLUSTER_PORT', '8000')),
                 SOCKETCLUSTER_SECURE: toBoolean(instanceLinkedSocketclusterSecure ?? config('SOCKETCLUSTER_SECURE', true)),

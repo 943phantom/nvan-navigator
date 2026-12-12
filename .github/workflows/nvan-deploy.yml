@@ -113,7 +113,7 @@ jobs:
                     "FLEETBASE_KEY=${{ secrets.FLEETBASE_KEY }}" \
                     "GOOGLE_MAPS_API_KEY=${{ secrets.GOOGLE_MAPS_API_KEY }}" \
                     "NAVIGATOR_V3=true" \
-                    "ANDROID_VERSION_CODE=2" \
+                    "ANDROID_VERSION_CODE=3" \
                     "ANDROID_VERSION_NAME=3.0.8" \
                     > .env
 
