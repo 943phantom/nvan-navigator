@@ -1,5 +1,6 @@
 import { storage } from '../../../hooks/use-storage';
 import {
+    enableLocationByDriver,
     fetchDeviceStatus,
     getOrCreateDeviceUid,
     registerDeviceSession,
@@ -81,5 +82,15 @@ describe('deviceControl', () => {
             longitude: 72.5714,
         });
         expect(trackRes.ok).toBe(true);
+
+        (global.fetch as jest.Mock).mockResolvedValueOnce({
+            ok: true,
+        });
+        const enabled = await enableLocationByDriver({
+            host: 'https://api-fleetos.9er.me',
+            userToken: 'tok_1',
+            driverId: 'drv_1',
+        });
+        expect(enabled).toBe(true);
     });
 });

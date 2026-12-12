@@ -10,6 +10,7 @@ export interface DeviceStatus {
     device_number?: number | null;
     device_label?: string | null;
     location_sharing_enabled: boolean;
+    location_control_updated_at?: string | null;
     pin_required: boolean;
 }
 
@@ -131,6 +132,25 @@ export async function verifyLocationPin({
         pin_configured: json?.pin_configured,
         message: json?.message,
     };
+}
+
+export async function enableLocationByDriver({
+    host,
+    userToken,
+    driverId,
+}: {
+    host?: string;
+    userToken: string;
+    driverId?: string;
+}): Promise<boolean> {
+    const res = await fetch(`${normalizeHost(host)}/v1/nvan/driver/enable-location`, {
+        method: 'POST',
+        headers: authHeaders(userToken),
+        body: JSON.stringify({
+            driver_id: driverId,
+        }),
+    });
+    return res.ok;
 }
 
 export async function sendDeviceTrack({

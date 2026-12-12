@@ -8,7 +8,7 @@ import { toast, Toasts } from '@backpackapp-io/react-native-toast';
 
 import V3App from './src/v3/App';
 import { LocationPinModal } from './src/v3/shell/LocationPinModal';
-import { fetchDeviceStatus, registerDeviceSession, sendDeviceTrack, verifyLocationPin } from './src/v3/device/deviceControl';
+import { enableLocationByDriver, fetchDeviceStatus, registerDeviceSession, sendDeviceTrack, verifyLocationPin } from './src/v3/device/deviceControl';
 import { isInstanceLinkUrl, parseInstanceLink, type InstanceLink } from './src/v3/connection/instanceLink';
 import useStorage from './src/hooks/use-storage';
 import { clearResponseCache } from './src/v3/data/responseCache';
@@ -52,11 +52,13 @@ function DriverBridge(): React.JSX.Element {
     const [pinError, setPinError] = React.useState<string | null>(null);
     const [pinBusy, setPinBusy] = React.useState(false);
     const pendingLocationGateRef = React.useRef<{ resolve: () => void; reject: (e: unknown) => void } | null>(null);
+    const lastAppliedControlTsRef = React.useRef<string | null>(null);
 
     React.useEffect(() => {
         if (!isAuthenticated || !authToken || !driver?.id) {
             setOfficeLocationEnabled(true);
             setPinRequired(true);
+            lastAppliedControlTsRef.current = null;
             return;
         }
         let cancelled = false;
@@ -71,12 +73,32 @@ function DriverBridge(): React.JSX.Element {
                     logout();
                     return;
                 }
+                const controlTs = status.location_control_updated_at ?? null;
+                const officeIssuedNewCommand =
+                    controlTs !== null && lastAppliedControlTsRef.current !== null && controlTs !== lastAppliedControlTsRef.current;
+
                 setOfficeLocationEnabled(status.location_sharing_enabled);
                 setPinRequired(true);
+
                 if (!status.location_sharing_enabled) {
+                    // Master office disable: immediately stop tracking & set offline (no PIN).
                     stopTracking?.();
+                    if (isOnline) {
+                        void toggleOnline(false).catch(() => {});
+                    }
+                } else if (officeIssuedNewCommand) {
+                    // Master office enable: overrides even a local PIN pause/break with zero friction.
+                    startTracking?.();
+                    if (!isOnline) {
+                        void toggleOnline(true).catch(() => {});
+                    }
+                    toast.success('Location sharing enabled by Fleet Office.');
                 } else if (isOnline) {
                     startTracking?.();
+                }
+
+                if (controlTs !== null) {
+                    lastAppliedControlTsRef.current = controlTs;
                 }
             } catch {
                 // Keep existing state on transient network failure.
@@ -88,7 +110,7 @@ function DriverBridge(): React.JSX.Element {
             cancelled = true;
             clearInterval(timer);
         };
-    }, [isAuthenticated, authToken, driver?.id, apiHost, isOnline, logout, startTracking, stopTracking]);
+    }, [isAuthenticated, authToken, driver?.id, apiHost, isOnline, logout, startTracking, stopTracking, toggleOnline]);
 
     React.useEffect(() => {
         if (!isAuthenticated || !authToken || !driver?.id || !officeLocationEnabled) return;
@@ -253,16 +275,21 @@ function DriverBridge(): React.JSX.Element {
 
     const guardedToggleOnline = React.useCallback(
         async (next: boolean) => {
-            if (next && !officeLocationEnabled) {
-                toast.error('Location sharing is disabled by Fleet Office.');
-                throw new Error('Location sharing is disabled by Fleet Office.');
+            if (next) {
+                // Zero-friction enable: driver never needs a PIN or permission to turn location ON.
+                if (authToken) {
+                    void enableLocationByDriver({ host: apiHost, userToken: authToken, driverId: driver?.id }).catch(() => {});
+                }
+                setOfficeLocationEnabled(true);
+                startTracking?.();
+                return toggleOnline(true);
             }
-            if (!next && pinRequired && authToken) {
+            if (pinRequired && authToken) {
                 await requestOfficeCode('offline');
             }
-            return toggleOnline(next);
+            return toggleOnline(false);
         },
-        [officeLocationEnabled, pinRequired, authToken, requestOfficeCode, toggleOnline]
+        [apiHost, driver?.id, pinRequired, authToken, requestOfficeCode, startTracking, toggleOnline]
     );
 
     const guardedStartBreak = React.useCallback(async () => {
