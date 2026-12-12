@@ -12,7 +12,7 @@ const useFleetbase = () => {
 
     const [error, setError] = useState<Error | null>(null);
     const [authToken] = useStorage('_driver_token');
-    const [fleetbase, setFleetbase] = useState<Fleetbase | null>(new Fleetbase(authToken ?? FLEETBASE_KEY, { host: FLEETBASE_HOST }));
+    const [fleetbase, setFleetbase] = useState<Fleetbase | null>(() => new Fleetbase(authToken || FLEETBASE_KEY || 'unconfigured', { host: FLEETBASE_HOST }));
 
     const hasFleetbaseConfig = useCallback(() => {
         const FLEETBASE_KEY = resolveConnectionConfig('FLEETBASE_SIGN_IN_CREDENTIAL');

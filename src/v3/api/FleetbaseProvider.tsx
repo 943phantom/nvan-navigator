@@ -112,7 +112,7 @@ export function FleetbaseProvider({
 
         // The SDK requires a non-empty publicKey; the adapter decides the real
         // credential per request, so this value is never used for auth.
-        const fleetbase = new Fleetbase(userToken ?? platformToken ?? 'unconfigured', { host, namespace, adapter });
+        const fleetbase = new Fleetbase(userToken || platformToken || 'unconfigured', { host, namespace, adapter });
 
         return { fleetbase, adapter, queue };
         // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -105,18 +105,17 @@ jobs:
 
             - name: Create .env file
               run: |
-                  cat << 'EOF' > .env
-                  APP_NAME=Navigator
-                  APP_IDENTIFIER=io.fleetbase.navigator
-                  APP_LINK_PREFIX=flbnavigator
-                  FLEETBASE_HOST=${{ secrets.FLEETBASE_HOST }}
-                  FLEETBASE_PLATFORM_TOKEN=${{ secrets.FLEETBASE_PLATFORM_TOKEN }}
-                  FLEETBASE_KEY=${{ secrets.FLEETBASE_KEY }}
-                  GOOGLE_MAPS_API_KEY=${{ secrets.GOOGLE_MAPS_API_KEY }}
-                  NAVIGATOR_V3=true
-                  ANDROID_VERSION_CODE=1
-                  ANDROID_VERSION_NAME=3.0.8
-                  EOF
+                  printf '%s\n' \
+                    "APP_NAME=Navigator" \
+                    "APP_IDENTIFIER=io.fleetbase.navigator" \
+                    "APP_LINK_PREFIX=flbnavigator" \
+                    "FLEETBASE_HOST=${{ secrets.FLEETBASE_HOST }}" \
+                    "FLEETBASE_KEY=${{ secrets.FLEETBASE_KEY }}" \
+                    "GOOGLE_MAPS_API_KEY=${{ secrets.GOOGLE_MAPS_API_KEY }}" \
+                    "NAVIGATOR_V3=true" \
+                    "ANDROID_VERSION_CODE=2" \
+                    "ANDROID_VERSION_NAME=3.0.8" \
+                    > .env
 
             - name: Generate google-services.json
               run: |
