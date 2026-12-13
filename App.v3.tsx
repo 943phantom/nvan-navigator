@@ -9,7 +9,13 @@ import { toast, Toasts } from '@backpackapp-io/react-native-toast';
 import V3App from './src/v3/App';
 import { LocationPinModal } from './src/v3/shell/LocationPinModal';
 import { enableLocationByDriver, fetchDeviceStatus, registerDeviceSession, sendDeviceTrack, verifyLocationPin } from './src/v3/device/deviceControl';
-import { isInstanceLinkUrl, parseInstanceLink, type InstanceLink } from './src/v3/connection/instanceLink';
+import {
+    isInstanceLinkUrl,
+    isLoginLinkUrl,
+    parseInstanceLink,
+    parseLoginLink,
+    type InstanceLink,
+} from './src/v3/connection/instanceLink';
 import useStorage from './src/hooks/use-storage';
 import { clearResponseCache } from './src/v3/data/responseCache';
 
@@ -213,8 +219,51 @@ function DriverBridge(): React.JSX.Element {
      * the server being left.
      */
     const [openedLink, setOpenedLink] = React.useState<InstanceLink | null>(null);
+    const consumedLoginTokensRef = React.useRef<Set<string>>(new Set());
+
+    const consumeMagicLogin = React.useCallback(
+        async (url: string) => {
+            const loginLink = parseLoginLink(url);
+            if (!loginLink || consumedLoginTokensRef.current.has(loginLink.token)) return;
+            consumedLoginTokensRef.current.add(loginLink.token);
+
+            const targetHost = (loginLink.host || apiHost || 'https://api-fleetos.9er.me').replace(/\/+$/, '');
+            try {
+                const res = await fetch(`${targetHost}/v1/nvan/driver-join/consume`, {
+                    method: 'POST',
+                    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ token: loginLink.token }),
+                });
+                const payload = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+                if (!res.ok || !payload || typeof payload.token !== 'string') {
+                    const errMsg = typeof payload?.error === 'string' ? payload.error : 'Login link is invalid or already used.';
+                    toast.error(errMsg);
+                    return;
+                }
+
+                if (loginLink.host) {
+                    setInstanceLinkConfig('FLEETBASE_HOST', loginLink.host);
+                }
+
+                await createDriverSession(payload);
+                setOfficeLocationEnabled(true);
+                void requestPermission('location').catch(() => {});
+                startTracking?.();
+                void toggleOnline(true).catch(() => {});
+                toast.success('Logged in and location enabled!');
+            } catch {
+                toast.error('Unable to reach server for one-time login.');
+            }
+        },
+        [apiHost, createDriverSession, setInstanceLinkConfig, startTracking, toggleOnline]
+    );
+
     React.useEffect(() => {
         const take = (url?: string | null) => {
+            if (isLoginLinkUrl(url)) {
+                void consumeMagicLogin(url);
+                return;
+            }
             if (!isInstanceLinkUrl(url)) return;
             const link = parseInstanceLink(url);
             if (link) setOpenedLink(link);
@@ -222,7 +271,7 @@ function DriverBridge(): React.JSX.Element {
         void Linking.getInitialURL().then(take).catch(() => {});
         const subscription = Linking.addEventListener('url', ({ url }) => take(url));
         return () => subscription.remove();
-    }, []);
+    }, [consumeMagicLogin]);
 
     const linkInstance = React.useCallback(
         (link: InstanceLink) => {

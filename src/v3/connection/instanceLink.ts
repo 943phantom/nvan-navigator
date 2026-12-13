@@ -146,3 +146,26 @@ export function buildInstanceLink(link: InstanceLink, scheme = 'flbnavigator'): 
 export function displayHost(host?: string): string {
     return (host ?? '').replace(/^https?:\/\//i, '').replace(/\/$/, '');
 }
+
+export interface DriverLoginLink {
+    host?: string;
+    token: string;
+}
+
+/** True for a one-time driver login URL (`flbnavigator://login?token=...`). */
+export function isLoginLinkUrl(url: unknown): url is string {
+    return typeof url === 'string' && /^[a-z][a-z0-9+.-]*:\/\/login(\?|\/|$)/i.test(url.trim());
+}
+
+/** Parse host and single-use token from a driver login deep link. */
+export function parseLoginLink(input: unknown): DriverLoginLink | null {
+    if (!isLoginLinkUrl(input)) return null;
+    const fields = queryOf(input.trim());
+    const token = typeof fields.token === 'string' ? fields.token.trim() : '';
+    if (!token) return null;
+    const normalized = typeof fields.host === 'string' ? normalizeHost(fields.host) : null;
+    return {
+        host: normalized?.host,
+        token,
+    };
+}
