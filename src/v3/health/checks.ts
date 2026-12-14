@@ -17,7 +17,7 @@
  */
 import { Platform } from 'react-native';
 import { check, request, checkNotifications, requestNotifications, checkLocationAccuracy, PERMISSIONS, RESULTS } from 'react-native-permissions';
-import BackgroundGeolocation from 'react-native-background-geolocation';
+import { NativeModules } from 'react-native';
 import BackgroundFetch from 'react-native-background-fetch';
 import { getPowerState } from 'react-native-device-info';
 import { openSettings } from '../permissions/permissions';
@@ -77,7 +77,7 @@ export async function readHealth(): Promise<HealthReadings> {
         settle(() => checkNotifications()),
         settle(() => getPowerState()),
         settle(() => (ios ? BackgroundFetch.status() : Promise.resolve(undefined))),
-        settle(() => (ios ? Promise.resolve(undefined) : BackgroundGeolocation.deviceSettings.isIgnoringBatteryOptimizations())),
+        settle(() => (ios ? Promise.resolve(undefined) : NativeModules.NvanLocationService?.isIgnoringBatteryOptimizations?.() ?? Promise.resolve(undefined))),
     ]);
 
     if (always !== undefined) readings.locationAlways = granted(always);
@@ -113,8 +113,7 @@ export async function fixHealth(id: HealthId, readings: HealthReadings): Promise
     const ios = Platform.OS === 'ios';
     try {
         if (!ios && id === 'battery') {
-            const ask = await BackgroundGeolocation.deviceSettings.showIgnoreBatteryOptimizations();
-            await BackgroundGeolocation.deviceSettings.show(ask);
+            await NativeModules.NvanLocationService?.requestIgnoreBatteryOptimizations?.();
             return;
         }
         if (!ios && id === 'locationAlways') {
@@ -156,8 +155,7 @@ export async function fixHealth(id: HealthId, readings: HealthReadings): Promise
 export async function openMakerPowerManager(): Promise<boolean> {
     if (Platform.OS !== 'android') return false;
     try {
-        const ask = await BackgroundGeolocation.deviceSettings.showPowerManager();
-        await BackgroundGeolocation.deviceSettings.show(ask);
+        await NativeModules.NvanLocationService?.openPowerManagerSettings?.();
         return true;
     } catch {
         return false;

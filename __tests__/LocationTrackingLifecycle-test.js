@@ -1,14 +1,22 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
-import { View } from 'react-native';
-import BackgroundGeolocation from 'react-native-background-geolocation';
-import BackgroundFetch from 'react-native-background-fetch';
+import { NativeModules, View } from 'react-native';
 import { check, RESULTS } from 'react-native-permissions';
 import { LocationProvider, isLocationTrackingAllowed } from '../src/contexts/LocationContext';
 
 let mockAuthState;
 const mockSetLocation = jest.fn();
 const mockAdapter = { host: 'https://api.fleetbase.io', namespace: 'fleet-ops/v1' };
+
+const mockNvanLocationService = {
+    startTracking: jest.fn(() => Promise.resolve(true)),
+    updateConfig: jest.fn(() => Promise.resolve(true)),
+    stopTracking: jest.fn(() => Promise.resolve(true)),
+    getCurrentPosition: jest.fn(),
+    isIgnoringBatteryOptimizations: jest.fn(() => Promise.resolve(true)),
+    requestIgnoreBatteryOptimizations: jest.fn(() => Promise.resolve(true)),
+    openPowerManagerSettings: jest.fn(() => Promise.resolve(true)),
+};
 
 jest.mock('react-native-permissions', () => ({
     check: jest.fn(),
@@ -19,28 +27,8 @@ jest.mock('react-native-permissions', () => ({
     RESULTS: { DENIED: 'denied', BLOCKED: 'blocked', GRANTED: 'granted' },
 }));
 
-jest.mock('react-native-background-geolocation', () => ({
-    __esModule: true,
-    default: {
-        DesiredAccuracy: { High: -1 },
-        getCurrentPosition: jest.fn(),
-        onLocation: jest.fn(() => ({ remove: jest.fn() })),
-        onMotionChange: jest.fn(() => ({ remove: jest.fn() })),
-        onHeartbeat: jest.fn(() => ({ remove: jest.fn() })),
-        setConfig: jest.fn(() => Promise.resolve({})),
-        ready: jest.fn(() => Promise.resolve({ enabled: false })),
-        start: jest.fn(() => Promise.resolve({})),
-        stop: jest.fn(() => Promise.resolve({})),
-    },
-}));
-
-jest.mock('react-native-background-fetch', () => ({
-    __esModule: true,
-    default: {
-        configure: jest.fn(),
-        finish: jest.fn(),
-        stop: jest.fn(),
-    },
+jest.mock('../src/v3/device/deviceControl', () => ({
+    getOrCreateDeviceUid: () => 'test-device-uid',
 }));
 
 jest.mock('@fleetbase/sdk', () => ({
@@ -82,9 +70,10 @@ describe('location tracking lifecycle', () => {
     beforeEach(() => {
         jest.clearAllMocks();
         Object.defineProperty(require('react-native').Platform, 'OS', { configurable: true, value: 'android' });
+        NativeModules.NvanLocationService = mockNvanLocationService;
         mockAuthState = { driver, isOnline: true, trackDriver: jest.fn() };
         check.mockResolvedValue(RESULTS.GRANTED);
-        BackgroundGeolocation.getCurrentPosition.mockResolvedValue({ coords: { latitude: 1, longitude: 2 } });
+        mockNvanLocationService.getCurrentPosition.mockResolvedValue({ coords: { latitude: 1, longitude: 2 } });
     });
 
     test('requires a driver, online state, and granted permission', () => {
@@ -94,14 +83,12 @@ describe('location tracking lifecycle', () => {
         expect(isLocationTrackingAllowed({ driver, isOnline: true, permissionStatus: RESULTS.DENIED })).toBe(false);
     });
 
-    test('starts native geolocation and background fetch only for an authenticated online driver with permission', async () => {
+    test('starts native foreground location service only for an authenticated online driver with permission', async () => {
         await ReactTestRenderer.act(async () => {
             mount();
         });
 
-        expect(BackgroundGeolocation.ready).toHaveBeenCalled();
-        expect(BackgroundGeolocation.start).toHaveBeenCalled();
-        expect(BackgroundFetch.configure).toHaveBeenCalled();
+        expect(mockNvanLocationService.startTracking).toHaveBeenCalled();
     });
 
     test('does not initialize tracking when permission is denied', async () => {
@@ -111,14 +98,11 @@ describe('location tracking lifecycle', () => {
             mount();
         });
 
-        expect(BackgroundGeolocation.ready).not.toHaveBeenCalled();
-        expect(BackgroundGeolocation.start).not.toHaveBeenCalled();
-        expect(BackgroundFetch.configure).not.toHaveBeenCalled();
-        expect(BackgroundGeolocation.stop).toHaveBeenCalled();
-        expect(BackgroundFetch.stop).toHaveBeenCalled();
+        expect(mockNvanLocationService.startTracking).not.toHaveBeenCalled();
+        expect(mockNvanLocationService.stopTracking).toHaveBeenCalled();
     });
 
-    test('stops geolocation and background fetch when the driver goes offline or logs out', async () => {
+    test('stops native foreground location service when the driver goes offline or logs out', async () => {
         let renderer;
         await ReactTestRenderer.act(async () => {
             renderer = mount();
@@ -130,8 +114,7 @@ describe('location tracking lifecycle', () => {
             renderer.update(renderProvider());
         });
 
-        expect(BackgroundGeolocation.stop).toHaveBeenCalled();
-        expect(BackgroundFetch.stop).toHaveBeenCalled();
+        expect(mockNvanLocationService.stopTracking).toHaveBeenCalled();
 
         jest.clearAllMocks();
         mockAuthState = { ...mockAuthState, driver: null };
@@ -139,7 +122,6 @@ describe('location tracking lifecycle', () => {
             renderer.update(renderProvider());
         });
 
-        expect(BackgroundGeolocation.stop).toHaveBeenCalled();
-        expect(BackgroundFetch.stop).toHaveBeenCalled();
+        expect(mockNvanLocationService.stopTracking).toHaveBeenCalled();
     });
 });

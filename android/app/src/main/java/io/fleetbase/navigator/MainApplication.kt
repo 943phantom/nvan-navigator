@@ -18,6 +18,7 @@ import com.wix.reactnativenotifications.core.AppLifecycleFacade
 import com.wix.reactnativenotifications.core.JsIOHelper
 import com.wix.reactnativenotifications.core.notification.INotificationsApplication
 import com.wix.reactnativenotifications.core.notification.IPushNotification
+import io.fleetbase.navigator.location.NvanLocationPackage
 import io.fleetbase.navigator.push.NavigatorPushActionsPackage
 import io.fleetbase.navigator.push.NavigatorPushNotification
 
@@ -25,7 +26,10 @@ class MainApplication : Application(), ReactApplication, INotificationsApplicati
 
   override val reactNativeHost: ReactNativeHost =
           object : DefaultReactNativeHost(this) {
-            override fun getPackages(): List<ReactPackage> = PackageList(this).packages.apply { add(NavigatorPushActionsPackage()) }
+            override fun getPackages(): List<ReactPackage> = PackageList(this).packages.apply {
+              add(NavigatorPushActionsPackage())
+              add(NvanLocationPackage())
+            }
 
             override fun getJSMainModuleName(): String = "index"
 

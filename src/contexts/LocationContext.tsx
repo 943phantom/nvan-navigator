@@ -1,15 +1,12 @@
 import React, { createContext, useState, useEffect, useCallback, useContext, useMemo } from 'react';
-import { AppState, Platform } from 'react-native';
-import BackgroundGeolocation from 'react-native-background-geolocation';
-import BackgroundFetch from 'react-native-background-fetch';
+import { AppState, DeviceEventEmitter, NativeModules, Platform } from 'react-native';
 import { check, PERMISSIONS, RESULTS } from 'react-native-permissions';
-import { getApplicationName } from 'react-native-device-info';
 import { Place, Point } from '@fleetbase/sdk';
 import { isEmpty } from '../utils';
 import { useAuth } from './AuthContext';
 import useStorage from '../hooks/use-storage';
 import useFleetbase from '../hooks/use-fleetbase';
-import { geolocationCall } from '../utils/geolocation-queue';
+import { getOrCreateDeviceUid } from '../v3/device/deviceControl';
 
 const LocationContext = createContext({
     location: null,
@@ -22,15 +19,6 @@ const LocationContext = createContext({
 });
 
 const getLocationPermission = () => (Platform.OS === 'ios' ? PERMISSIONS.IOS.LOCATION_WHEN_IN_USE : PERMISSIONS.ANDROID.ACCESS_FINE_LOCATION);
-
-/** The name this build is installed under (the brand's, not "Fleetbase Navigator"), for the Android background-location rationale. */
-const appName = (): string => {
-    try {
-        return getApplicationName() || 'Navigator';
-    } catch {
-        return 'Navigator';
-    }
-};
 
 export const isLocationTrackingAllowed = ({ driver, isOnline, permissionStatus }) => Boolean(driver && isOnline && permissionStatus === RESULTS.GRANTED);
 
@@ -70,26 +58,40 @@ export const LocationProvider = ({ children }) => {
         };
     }, [refreshPermissionStatus]);
 
+    const getNativePosition = useCallback(() => {
+        if (Platform.OS === 'web') {
+            return new Promise((resolve, reject) => {
+                if (typeof navigator === 'undefined' || !navigator.geolocation) {
+                    reject(new Error('Geolocation unavailable'));
+                    return;
+                }
+                navigator.geolocation.getCurrentPosition(
+                    (pos) => resolve({ coords: pos.coords, timestamp: new Date(pos.timestamp).toISOString() }),
+                    (err) => reject(err),
+                    { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 }
+                );
+            });
+        }
+        if (!NativeModules.NvanLocationService?.getCurrentPosition) {
+            return Promise.reject(new Error('NvanLocationService unavailable'));
+        }
+        return NativeModules.NvanLocationService.getCurrentPosition();
+    }, []);
+
     // Manually track location
     const trackLocation = useCallback(async () => {
         if (!canTrackLocation) return;
 
         try {
-            const location = await geolocationCall(() =>
-                BackgroundGeolocation.getCurrentPosition({
-                    samples: 3,
-                    desiredAccuracy: 1,
-                    extras: {
-                        event: 'getCurrentPosition',
-                    },
-                })
-            );
-            setLocation(location);
-            trackDriver(location.coords);
+            const nextLocation = await getNativePosition();
+            setLocation(nextLocation);
+            if (nextLocation?.coords) {
+                trackDriver(nextLocation.coords);
+            }
         } catch (error) {
             console.warn('Error attempting to track and update location:', error);
         }
-    }, [canTrackLocation, trackDriver, setLocation]);
+    }, [canTrackLocation, getNativePosition, trackDriver, setLocation]);
 
     // Get the drivers location as a Place
     const getDriverLocationAsPlace = useCallback(
@@ -110,71 +112,67 @@ export const LocationProvider = ({ children }) => {
         [location, adapter]
     );
 
-    // Where and how background geolocation uploads positions. SDK v5 groups its settings: the
-    // address, headers and root property under `http`, the body template under `persistence`.
-    const getHttpConfig = useCallback(() => {
-        if (!adapter || !driver?.id || !authToken) return {};
+    // Native foreground location service config.
+    const getNativeConfig = useCallback(() => {
+        if (!adapter || !driver?.id || !authToken) return null;
 
         return {
-            http: {
-                url: `${adapter.host}/${adapter.namespace}/drivers/${driver.id}/track`,
-                headers: {
-                    Authorization: `Bearer ${authToken}`,
-                    'Content-Type': 'application/json',
-                    'User-Agent': '@fleetbase/navigator-app',
-                },
-                rootProperty: '.',
-            },
-            persistence: {
-                locationTemplate:
-                    '{"latitude":<%= latitude %>,"longitude":<%= longitude %>,"heading":<%= heading %>,"speed":<%= speed %>,"altitude":<%= altitude %>,"timestamp":"<%= timestamp %>","activity":"<%= activity.type %>","is_moving":<%= is_moving %>,"battery":{"level":<%= battery.level %>,"is_charging":<%= battery.is_charging %>}}',
-            },
+            host: adapter.host,
+            namespace: adapter.namespace || 'v1',
+            driverId: String(driver.id),
+            deviceUid: getOrCreateDeviceUid() || '',
+            token: String(authToken),
         };
     }, [adapter, driver?.id, authToken]);
 
     // Callback to handle location updates.
     const onLocation = useCallback(
-        (location) => {
-            setLocation(location);
+        (nextLocation) => {
+            setLocation(nextLocation);
         },
         [setLocation]
     );
 
-    // Callback to handle activity updates.
-    const onMotionChange = useCallback(
-        (event) => {
-            if (event.location) {
-                onLocation(event.location);
-            }
-        },
-        [onLocation]
-    );
-
-    // Callback to handle location errors.
-    const onLocationError = useCallback((error) => {
-        console.warn('[BackgroundGeolocation] onLocationError:', error);
-    }, []);
-
-    // Function to start tracking. (SDK v5 answers with a promise only; it ignores callbacks.)
+    // Function to start tracking.
     const startTracking = useCallback(() => {
         if (!canTrackLocation) return;
 
-        geolocationCall(() => BackgroundGeolocation.start())
+        if (Platform.OS === 'web') {
+            setIsTracking(true);
+            return;
+        }
+
+        const nativeConfig = getNativeConfig();
+        if (!NativeModules.NvanLocationService?.startTracking) {
+            return;
+        }
+
+        NativeModules.NvanLocationService.startTracking(nativeConfig)
             .then(() => {
                 setIsTracking(true);
-                console.log('[BackgroundGeolocation] Tracking started');
+                console.log('[NvanLocation] Foreground tracking started');
             })
-            .catch((error) => console.warn('[BackgroundGeolocation] start failed:', error));
-    }, [canTrackLocation]);
+            .catch((error) => console.warn('[NvanLocation] start failed:', error));
+    }, [canTrackLocation, getNativeConfig]);
 
     // Function to stop tracking.
     const stopTracking = useCallback(() => {
-        geolocationCall(() => BackgroundGeolocation.stop())
+        if (Platform.OS === 'web') {
+            setIsTracking(false);
+            return;
+        }
+
+        if (!NativeModules.NvanLocationService?.stopTracking) {
+            setIsTracking(false);
+            return;
+        }
+
+        NativeModules.NvanLocationService.stopTracking()
             .then(() => {
                 setIsTracking(false);
-                console.log('[BackgroundGeolocation] Tracking stopped');
+                console.log('[NvanLocation] Foreground tracking stopped');
             })
-            .catch((error) => console.warn('[BackgroundGeolocation] stop failed:', error));
+            .catch((error) => console.warn('[NvanLocation] stop failed:', error));
     }, []);
 
     useEffect(() => {
@@ -183,80 +181,21 @@ export const LocationProvider = ({ children }) => {
             return;
         }
 
-        let isActive = true;
-        const subscriptions = [];
+        startTracking();
 
-        // SDK v5's grouped ("compound") config; `ready` answers with a promise only.
-        const config = {
-            geolocation: {
-                desiredAccuracy: BackgroundGeolocation.DesiredAccuracy.High,
-                distanceFilter: 10,
-                stopTimeout: 1,
-            },
-            app: {
-                backgroundPermissionRationale: {
-                    title: `Allow ${appName()} to access your location`,
-                    message: `${appName()} collects precise location data to enable real-time driver tracking and order progress updates for your organization’s dispatchers and operations team, even when the app is closed or not in use. Location is collected while you are online and is sent securely to your organization.`,
-                    positiveAction: 'Allow',
-                    negativeAction: 'Deny',
-                },
-                stopOnTerminate: false,
-                startOnBoot: true,
-                // A parked driver does not move, and without movement nothing is recorded. The
-                // heartbeat asks for a position once a minute anyway (see onHeartbeat), so
-                // dispatch and the order's ETA are never working from a position minutes old.
-                heartbeatInterval: 60,
-                preventSuspend: true,
-            },
-            logger: {
-                debug: false,
-            },
-            ...getHttpConfig(),
-        };
-        geolocationCall(() => BackgroundGeolocation.ready(config))
-            .then((state) => {
-                console.log('[BackgroundGeolocation] is ready:', state);
-                if (isActive) {
-                    startTracking();
-                }
-            })
-            .catch((error) => console.warn('[BackgroundGeolocation] ready failed:', error));
-
-        // Subscribe to location events.
-        subscriptions.push(BackgroundGeolocation.onLocation(onLocation, onLocationError));
-
-        // Subscribe to motion and activity events.
-        subscriptions.push(BackgroundGeolocation.onMotionChange(onMotionChange));
-
-        // While standing still: take a position on each heartbeat. `persist` records it, and a
-        // recorded position is uploaded to the server like any other.
-        subscriptions.push(
-            BackgroundGeolocation.onHeartbeat(() => {
-                geolocationCall(() => BackgroundGeolocation.getCurrentPosition({ samples: 1, persist: true, extras: { event: 'heartbeat' } }))
-                    .then((position) => {
-                        if (isActive) setLocation(position);
-                    })
-                    .catch(() => {});
-            })
-        );
-
-        /*
-         * `ready` only takes its settings the first time it is called in a launch. Signing in
-         * as someone else, switching organisation or linking another server changes where
-         * positions must be sent and with whose token, so that part is applied again here;
-         * otherwise positions keep going to the old address with the old token.
-         */
-        const http = getHttpConfig();
-        if (http.http?.url) {
-            geolocationCall(() => BackgroundGeolocation.setConfig(http)).catch(() => {});
+        const nativeConfig = getNativeConfig();
+        if (Platform.OS !== 'web' && nativeConfig && NativeModules.NvanLocationService?.updateConfig) {
+            NativeModules.NvanLocationService.updateConfig(nativeConfig).catch(() => {});
         }
+
+        const subscription =
+            Platform.OS !== 'web' ? DeviceEventEmitter.addListener('nvanLocation', onLocation) : null;
 
         // Clean up the listener when unmounting.
         return () => {
-            isActive = false;
-            subscriptions.forEach((subscription) => subscription?.remove?.());
+            subscription?.remove?.();
         };
-    }, [canTrackLocation, onLocation, onLocationError, onMotionChange, getHttpConfig, startTracking, stopTracking]);
+    }, [canTrackLocation, onLocation, getNativeConfig, startTracking, stopTracking]);
 
     /*
      * With the app open and the driver online, report the position every minute. The
@@ -276,36 +215,16 @@ export const LocationProvider = ({ children }) => {
         return () => clearInterval(timer);
     }, [canTrackLocation, trackLocation]);
 
-    // Configure BackgroundFetch for periodic tasks.
+    // Fetch initial position if none stored yet.
     useEffect(() => {
         if (!canTrackLocation) {
-            BackgroundFetch.stop();
             return;
         }
-
-        BackgroundFetch.configure(
-            {
-                minimumFetchInterval: 5,
-                stopOnTerminate: false,
-                startOnBoot: true,
-            },
-            async (taskId) => {
-                await trackLocation();
-                BackgroundFetch.finish(taskId);
-            },
-            (error) => {
-                console.warn('[BackgroundFetch] failed to configure:', error);
-            }
-        );
 
         if (!hasStoredLocation && driver) {
             trackLocation();
         }
-
-        return () => {
-            BackgroundFetch.stop();
-        };
-    }, [canTrackLocation, driver?.id, hasStoredLocation, trackLocation]);
+    }, [canTrackLocation, driver, hasStoredLocation, trackLocation]);
 
     // Memoize the context value to prevent unnecessary re-renders.
     const value = useMemo(

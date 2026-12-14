@@ -1,6 +1,25 @@
-import BackgroundGeolocation from 'react-native-background-geolocation';
 import { geolocationCall } from './geolocation-queue';
-import { Platform } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
+
+function getNativeCurrentPosition() {
+    if (Platform.OS === 'web') {
+        return new Promise((resolve, reject) => {
+            if (typeof navigator === 'undefined' || !navigator.geolocation) {
+                reject(new Error('Geolocation unavailable'));
+                return;
+            }
+            navigator.geolocation.getCurrentPosition(
+                (pos) => resolve({ coords: pos.coords, timestamp: new Date(pos.timestamp).toISOString() }),
+                (err) => reject(err),
+                { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 }
+            );
+        });
+    }
+    if (!NativeModules.NvanLocationService?.getCurrentPosition) {
+        return Promise.reject(new Error('NvanLocationService unavailable'));
+    }
+    return NativeModules.NvanLocationService.getCurrentPosition();
+}
 import { EventRegister } from 'react-native-event-listeners';
 import { checkMultiple, request, PERMISSIONS, RESULTS } from 'react-native-permissions';
 import { GoogleAddress, Place, Point } from '@fleetbase/sdk';
@@ -217,16 +236,7 @@ export function serializGoogleAddress(googleAddress) {
 
 export async function getLiveLocation(adapter) {
     return new Promise((resolve) => {
-        // v5 of the SDK answers with a promise only; callbacks passed after the options are never called.
-        geolocationCall(() =>
-            BackgroundGeolocation.getCurrentPosition({
-                samples: 3,
-                desiredAccuracy: 1,
-                extras: {
-                    event: 'getCurrentPosition',
-                },
-            })
-        )
+        geolocationCall(() => getNativeCurrentPosition())
             .then(async (position) => {
                 const { latitude, longitude } = position.coords;
 
@@ -258,16 +268,7 @@ export async function getCurrentLocation(adapter) {
     const lastLocation = restoreFleetbasePlace(storage.getMap('_current_location'), adapter);
 
     return new Promise((resolve) => {
-        // v5 of the SDK answers with a promise only; callbacks passed after the options are never called.
-        geolocationCall(() =>
-            BackgroundGeolocation.getCurrentPosition({
-                samples: 3,
-                desiredAccuracy: 1,
-                extras: {
-                    event: 'getCurrentPosition',
-                },
-            })
-        )
+        geolocationCall(() => getNativeCurrentPosition())
             .then(async (position) => {
                 const { latitude, longitude } = position.coords;
 

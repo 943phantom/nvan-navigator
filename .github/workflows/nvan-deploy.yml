@@ -220,10 +220,15 @@ jobs:
                       assert abis == ['arm64-v8a'], f"Unexpected ABIs: {abis}"
                       bundle = z.read('assets/index.android.bundle')
                       print("Bundle bytes:", len(bundle), "Header:", bundle[:16])
-                      for marker in [b'api-fleetos.9er.me', b'Office Location-Off Code Required', b'enable-location', b'flbnavigator://configure']:
+                      for marker in [b'api-fleetos.9er.me', b'Office Location-Off Code Required', b'enable-location', b'flbnavigator://configure', b'NvanLocationService']:
                           present = marker in bundle
                           print(f"Marker {marker!r}: {present}")
                           assert present, f"Missing v3 marker: {marker!r}"
+                      assert b'com.transistorsoft.locationmanager' not in bundle, "Transistorsoft reference found in JS bundle"
+                      for dex_name in [n for n in names if n.endswith('.dex')]:
+                          dex_bytes = z.read(dex_name)
+                          assert b'com/transistorsoft/locationmanager' not in dex_bytes, f"Transistorsoft found in {dex_name}"
+                      print("Verified: Transistorsoft absent from JS bundle and DEX; NvanLocationService present.")
                   PY
 
             - name: Upload Android v3 arm64-v8a Release APK

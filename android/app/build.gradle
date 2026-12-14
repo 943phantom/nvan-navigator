@@ -36,9 +36,7 @@ def resolveNodeExecutable() {
 
 ext.REACT_NATIVE_NODE_MODULES_DIR = file("$rootDir/../node_modules/react-native").absolutePath
 
-// background-geolocation
-Project background_geolocation = project(':react-native-background-geolocation')
-apply from: "${background_geolocation.projectDir}/app.gradle"
+// Native NVAN foreground location service replaces Transistorsoft background-geolocation
 
 /**
  * This is the configuration block to customize your React Native Android app.
@@ -128,7 +126,6 @@ android {
         ]
         resValue "string", "build_config_package", "io.fleetbase.navigator"
         resValue "string", "app_name", project.env.get("APP_NAME") ?: "Navigator"
-        resValue "string", "TRANSISTORSOFT_LICENSE_KEY_ANDROID", project.env.get("TRANSISTORSOFT_LICENSE_KEY_ANDROID") ?: project.env.get("TRANSISTORSOFT_LICENSE_KEY") ?: ""
     }
     signingConfigs {
         release {
@@ -191,6 +188,7 @@ android {
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
+    implementation("com.google.android.gms:play-services-location:21.3.0")
     
     // Installed dependencies
     implementation project(':react-native-notifications')
