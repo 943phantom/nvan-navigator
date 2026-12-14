@@ -8,7 +8,15 @@ let lastPromptedVersion = 0;
 
 export function markOtaBundleHealthy(): void {
     if (Platform.OS !== 'android') return;
-    NativeModules.NvanOtaService?.markBundleHealthy?.().catch?.(() => {});
+    const service = NativeModules.NvanOtaService;
+    service?.markBundleHealthy?.().catch?.(() => {});
+    service?.consumeLastNativeCrash?.()
+        ?.then?.((trace: string | null) => {
+            if (trace) {
+                Alert.alert('Previous Crash Report', trace);
+            }
+        })
+        ?.catch?.(() => {});
 }
 
 export async function checkForOtaUpdate(options: { force?: boolean; manifestUrl?: string } = {}): Promise<{

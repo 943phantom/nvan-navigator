@@ -1,13 +1,16 @@
 package io.fleetbase.navigator.location
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.location.Location
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -46,6 +49,13 @@ class NvanLocationModule(private val reactContext: ReactApplicationContext) :
     @ReactMethod
     fun startTracking(config: ReadableMap?, promise: Promise) {
         try {
+            val hasFine = ContextCompat.checkSelfPermission(reactContext, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val hasCoarse = ContextCompat.checkSelfPermission(reactContext, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            if (!hasFine && !hasCoarse) {
+                promise.resolve(false)
+                return
+            }
+
             val intent = Intent(reactContext, LocationForegroundService::class.java).apply {
                 action = LocationForegroundService.ACTION_START
                 if (config != null) {
@@ -62,8 +72,8 @@ class NvanLocationModule(private val reactContext: ReactApplicationContext) :
                 reactContext.startService(intent)
             }
             promise.resolve(true)
-        } catch (e: Exception) {
-            promise.reject("START_TRACKING_ERROR", e.message, e)
+        } catch (t: Throwable) {
+            promise.reject("START_TRACKING_ERROR", t.message, t)
         }
     }
 
@@ -106,13 +116,23 @@ class NvanLocationModule(private val reactContext: ReactApplicationContext) :
     @ReactMethod
     fun stopTracking(promise: Promise) {
         try {
+            reactContext.getSharedPreferences("nvan_location_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("is_tracking", false)
+                .apply()
+
+            if (!LocationForegroundService.isRunning) {
+                promise.resolve(true)
+                return
+            }
+
             val intent = Intent(reactContext, LocationForegroundService::class.java).apply {
                 action = LocationForegroundService.ACTION_STOP
             }
             reactContext.startService(intent)
             promise.resolve(true)
-        } catch (e: Exception) {
-            promise.reject("STOP_TRACKING_ERROR", e.message, e)
+        } catch (t: Throwable) {
+            promise.reject("STOP_TRACKING_ERROR", t.message, t)
         }
     }
 

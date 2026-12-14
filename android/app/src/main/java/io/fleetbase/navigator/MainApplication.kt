@@ -54,6 +54,18 @@ class MainApplication : Application(), ReactApplication, INotificationsApplicati
 
   override fun onCreate() {
     super.onCreate()
+    val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+      try {
+        val sw = java.io.StringWriter()
+        throwable.printStackTrace(java.io.PrintWriter(sw))
+        getSharedPreferences("nvan_crash_prefs", Context.MODE_PRIVATE)
+          .edit()
+          .putString("last_crash", sw.toString().take(1500))
+          .commit()
+      } catch (_: Throwable) {}
+      previousHandler?.uncaughtException(thread, throwable)
+    }
     SoLoader.init(this, OpenSourceMergedSoMapping)
     if (BuildConfig.IS_NEW_ARCHITECTURE_ENABLED) {
       // If you opted in for the New Architecture, we load the native entry point for this app.

@@ -155,7 +155,16 @@ class LocationForegroundService : Service() {
             return START_NOT_STICKY
         }
 
-        startForegroundNotification()
+        try {
+            startForegroundNotification()
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to promote LocationForegroundService to foreground", t)
+            prefs.edit().putBoolean(KEY_IS_TRACKING, false).apply()
+            isRunning = false
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         acquireWakeLock()
         isRunning = true
 

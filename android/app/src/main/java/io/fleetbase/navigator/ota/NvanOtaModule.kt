@@ -181,6 +181,20 @@ class NvanOtaModule(private val reactContext: ReactApplicationContext) :
     }
 
     @ReactMethod
+    fun consumeLastNativeCrash(promise: Promise) {
+        try {
+            val prefs = reactContext.getSharedPreferences("nvan_crash_prefs", Context.MODE_PRIVATE)
+            val trace = prefs.getString("last_crash", null)
+            if (!trace.isNullOrEmpty()) {
+                prefs.edit().remove("last_crash").apply()
+            }
+            promise.resolve(trace)
+        } catch (t: Throwable) {
+            promise.resolve(null)
+        }
+    }
+
+    @ReactMethod
     fun reloadApp(promise: Promise) {
         try {
             val launchIntent = reactContext.packageManager.getLaunchIntentForPackage(reactContext.packageName)
