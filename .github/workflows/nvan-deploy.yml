@@ -10,6 +10,11 @@ on:
                 required: false
                 type: boolean
                 default: false
+            publish_ota:
+                description: 'Build Android OTA JS micro-update bundle into dist/ota/'
+                required: false
+                type: boolean
+                default: false
 
 concurrency:
     group: nvan-navigator-${{ github.ref }}
@@ -68,6 +73,29 @@ jobs:
 
             - name: Build for the web
               run: yarn web:build
+
+            - name: Build Android OTA micro-update bundle (when publish_ota=true)
+              if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_ota == true }}
+              run: |
+                  mkdir -p dist/ota /tmp/ota-assets
+                  npx react-native bundle --platform android --dev false --entry-file index.js --bundle-output /tmp/index.android.raw.bundle --assets-dest /tmp/ota-assets
+                  HERMESC=$(find node_modules -name hermesc -type f | grep linux64 | head -n 1 || true)
+                  if [ -n "$HERMESC" ] && [ -x "$HERMESC" ]; then
+                    "$HERMESC" -emit-binary -out dist/ota/index.android.bundle /tmp/index.android.raw.bundle
+                  else
+                    cp /tmp/index.android.raw.bundle dist/ota/index.android.bundle
+                  fi
+                  SHA256=$(sha256sum dist/ota/index.android.bundle | awk '{print $1}')
+                  cat << EOF > dist/ota/android-manifest.json
+                  {
+                    "nativeVersion": "1.0.0",
+                    "bundleVersion": ${{ github.run_number }},
+                    "bundleUrl": "https://nvan-navigator.pages.dev/ota/index.android.bundle",
+                    "sha256": "$SHA256"
+                  }
+                  EOF
+                  ls -lh dist/ota/
+                  cat dist/ota/android-manifest.json
 
             - name: Upload Web dist artifact
               uses: actions/upload-artifact@v4
@@ -220,7 +248,7 @@ jobs:
                       assert abis == ['arm64-v8a'], f"Unexpected ABIs: {abis}"
                       bundle = z.read('assets/index.android.bundle')
                       print("Bundle bytes:", len(bundle), "Header:", bundle[:16])
-                      for marker in [b'api-fleetos.9er.me', b'Office Location-Off Code Required', b'enable-location', b'flbnavigator://configure', b'NvanLocationService']:
+                      for marker in [b'api-fleetos.9er.me', b'Office Location-Off Code Required', b'enable-location', b'flbnavigator://configure', b'NvanLocationService', b'NvanOtaService']:
                           present = marker in bundle
                           print(f"Marker {marker!r}: {present}")
                           assert present, f"Missing v3 marker: {marker!r}"

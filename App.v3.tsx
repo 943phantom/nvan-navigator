@@ -3,7 +3,7 @@
  * (App.tsx) and the web entry (App.web.tsx).
  */
 import React, { useMemo } from 'react';
-import { Linking } from 'react-native';
+import { AppState, Linking } from 'react-native';
 import { toast, Toasts } from '@backpackapp-io/react-native-toast';
 
 import V3App from './src/v3/App';
@@ -28,6 +28,7 @@ import { NotificationProvider, useNotification } from './src/contexts/Notificati
 import { navigatorConfig } from './src/utils/navigator-config';
 import { openSettings, requestPermission } from './src/v3/permissions/permissions';
 import { initCrashReporting, setCrashContext } from './src/v3/crash/sentry';
+import { checkForOtaUpdate, markOtaBundleHealthy } from './src/v3/ota/otaUpdater';
 import { CrashBoundary } from './src/v3/crash/CrashBoundary';
 import { RootCrashFallback } from './src/v3/crash/RootCrashFallback';
 import { AppRestartRoot } from './src/v3/crash/AppRestart';
@@ -153,6 +154,18 @@ function DriverBridge(): React.JSX.Element {
     // Crash reports carry the organisation's id (never a name); cleared on sign-out.
     const crashOrganizationId = isAuthenticated ? ((driver as { getAttribute?: (k: string) => unknown })?.getAttribute?.('company') as string | undefined) : undefined;
     React.useEffect(() => setCrashContext({ organizationId: crashOrganizationId ?? null }), [crashOrganizationId]);
+
+    // Mark active OTA bundle healthy on mount and check for JS micro-updates in background.
+    React.useEffect(() => {
+        markOtaBundleHealthy();
+        checkForOtaUpdate();
+        const sub = AppState.addEventListener('change', (state) => {
+            if (state === 'active') {
+                checkForOtaUpdate();
+            }
+        });
+        return () => sub.remove();
+    }, []);
 
     const organizationName = useMemo(() => {
         const current = Array.isArray(organizations) ? organizations[0] : undefined;
