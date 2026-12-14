@@ -1,6 +1,6 @@
 import { Alert, NativeModules, Platform } from 'react-native';
 
-export const DEFAULT_OTA_MANIFEST_URL = 'https://nvan-navigator.pages.dev/ota/android-manifest.json';
+export const DEFAULT_OTA_MANIFEST_URL = 'https://api-fleetos.9er.me/ota/android-manifest.json';
 
 const MIN_CHECK_INTERVAL_MS = 10 * 60 * 1000;
 let lastCheckedAt = 0;

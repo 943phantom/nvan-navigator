@@ -18,7 +18,6 @@
 import { Platform } from 'react-native';
 import { check, request, checkNotifications, requestNotifications, checkLocationAccuracy, PERMISSIONS, RESULTS } from 'react-native-permissions';
 import { NativeModules } from 'react-native';
-import BackgroundFetch from 'react-native-background-fetch';
 import { getPowerState } from 'react-native-device-info';
 import { openSettings } from '../permissions/permissions';
 
@@ -76,7 +75,7 @@ export async function readHealth(): Promise<HealthReadings> {
         settle(() => (ios ? Promise.resolve(undefined) : check(PERMISSIONS.ANDROID.ACCESS_FINE_LOCATION))),
         settle(() => checkNotifications()),
         settle(() => getPowerState()),
-        settle(() => (ios ? BackgroundFetch.status() : Promise.resolve(undefined))),
+        settle(() => (ios ? require('react-native-background-fetch').default.status() : Promise.resolve(undefined))),
         settle(() => (ios ? Promise.resolve(undefined) : NativeModules.NvanLocationService?.isIgnoringBatteryOptimizations?.() ?? Promise.resolve(undefined))),
     ]);
 

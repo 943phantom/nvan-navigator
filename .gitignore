@@ -106,3 +106,5 @@ src/v3/generated/
 
 # Web build
 dist/
+
+release-builds/

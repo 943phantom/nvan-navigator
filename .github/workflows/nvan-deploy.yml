@@ -90,7 +90,7 @@ jobs:
                   {
                     "nativeVersion": "1.0.0",
                     "bundleVersion": ${{ github.run_number }},
-                    "bundleUrl": "https://nvan-navigator.pages.dev/ota/index.android.bundle",
+                    "bundleUrl": "https://api-fleetos.9er.me/ota/index.android.bundle",
                     "sha256": "$SHA256"
                   }
                   EOF
